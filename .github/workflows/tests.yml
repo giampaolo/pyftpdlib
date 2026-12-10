@@ -35,6 +35,7 @@ jobs:
         shell: bash
         run: |
           pip install uv
+          make venv GROUP=test
           make ci-test
 
   # Run linters
@@ -49,6 +50,7 @@ jobs:
     - name: 'Run linters'
       run: |
         pip install uv
+        make venv GROUP=lint
         make ci-lint
 
   # Check source distribution
@@ -63,4 +65,5 @@ jobs:
       - name: Check source distribution
         run: |
           pip install uv
+          make venv
           make ci-check-dist

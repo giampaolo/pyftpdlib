@@ -48,6 +48,9 @@ requires-python = ">=3.8"
 [project.optional-dependencies]
 ssl = ["PyOpenSSL"]
 
+[project.urls]
+Homepage = "https://github.com/giampaolo/pyftpdlib/"
+
 [dependency-groups]
 test = [
     "psutil",
@@ -79,6 +82,7 @@ dev = [
     "twine",
     "validate-pyproject[all]",
     "virtualenv",
+    { include-group = "docs" },
     { include-group = "lint" },
     { include-group = "test" },
 ]
@@ -87,9 +91,6 @@ docs = [
     "sphinx_copybutton",
     "sphinx_rtd_theme",
 ]
-
-[project.urls]
-Homepage = "https://github.com/giampaolo/pyftpdlib/"
 
 [tool.setuptools]
 script-files = ["scripts/ftpbench"]

@@ -8,10 +8,10 @@
 # Configurable
 VENV ?= $(CURDIR)/.venv
 PYTHON = $(if $(filter $(OS),Windows_NT),python,python3)
-GROUP = dev
 ARGS =
-FILES =
 
+GROUP = dev
+FILES =
 PYTHON_ENV_VARS = PYTHONWARNINGS=always PYTHONUNBUFFERED=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
 
 # put the venv first in PATH
@@ -24,7 +24,7 @@ endif
 # Require .venv, else we'd silently use the system python3. (.DEFAULT is
 # what bash completion runs.)
 ifeq ($(shell test -d "$(VENV)" && echo 1),)
-ifneq ($(filter-out .DEFAULT venv clean help ci-%,$(MAKECMDGOALS)),)
+ifneq ($(filter-out .DEFAULT venv clean help,$(MAKECMDGOALS)),)
 $(error $(VENV) is missing, run `make venv` first)
 endif
 endif
@@ -66,9 +66,9 @@ clean:  ## Remove all build files.
 		htmlcov/ \
 		tmp/
 
-venv:  ## Create .venv if missing, install deps (GROUP=dev|test|lint|docs).
+venv:  ## Create .venv if missing, install all deps (or GROUP=docs|lint|test).
 	test -d "$(VENV)" || uv venv --python $(PYTHON) --no-managed-python "$(VENV)"
-	uv pip install --python "$(VENV)" --upgrade --group $(GROUP) --editable .
+	$(PYTHON_ENV_VARS) uv pip install --python "$(VENV)" --upgrade --group $(GROUP) --editable .
 
 install-git-hooks:  ## Install GIT pre-commit hook.
 	ln -sf ../../scripts/internal/git_pre_commit.py .git/hooks/pre-commit
@@ -170,15 +170,12 @@ fix-all:  ## Run all code fixers.
 # ===================================================================
 
 ci-lint:  ## Run all linters on GitHub CI.
-	$(MAKE) venv GROUP=lint
 	$(MAKE) lint-all
 
 ci-test:  ## Run tests on GitHub CI.
-	$(MAKE) venv GROUP=test
 	$(MAKE) test
 
 ci-check-dist:  ## Run all sanity checks re. to the package distribution.
-	$(MAKE) venv
 	$(MAKE) create-dist
 	$(MAKE) check-dist
 
