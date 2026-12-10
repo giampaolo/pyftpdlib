@@ -183,7 +183,6 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-".git_pre_commit.py" = ["T201"]  # T201 == print()
 "demo/*" = ["T201"]
 "doc/*" = ["T201"]
 "scripts/*" = ["T201"]

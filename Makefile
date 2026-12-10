@@ -11,7 +11,7 @@ PYTHON = $(if $(filter $(OS),Windows_NT),python,python3)
 ARGS =
 
 GROUP = dev
-FILES =
+STAGED =
 PYTHON_ENV_VARS = PYTHONWARNINGS=always PYTHONUNBUFFERED=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
 
 # put the venv first in PATH
@@ -33,8 +33,11 @@ endif
 .DEFAULT_GOAL := help
 .PHONY: test venv
 
-# install git hook (skipped in worktrees, where .git is a file)
-_ := $(shell test -d .git && mkdir -p .git/hooks/ && ln -sf ../../scripts/internal/git_pre_commit.py .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit)
+# install git hook (skipped in worktrees, where .git is a file, and on
+# Windows, where ln makes a copy)
+ifneq ($(OS),Windows_NT)
+_ := $(shell test -d .git && mkdir -p .git/hooks/ && ln -sf ../../scripts/internal/git_pre_commit.sh .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit)
+endif
 
 # ===================================================================
 # Install
@@ -69,10 +72,6 @@ clean:  ## Remove all build files.
 venv:  ## Create .venv if missing, install all deps (or GROUP=docs|lint|test).
 	test -d "$(VENV)" || uv venv --python $(PYTHON) --no-managed-python "$(VENV)"
 	$(PYTHON_ENV_VARS) uv pip install --python "$(VENV)" --upgrade --group $(GROUP) --editable .
-
-install-git-hooks:  ## Install GIT pre-commit hook.
-	ln -sf ../../scripts/internal/git_pre_commit.py .git/hooks/pre-commit
-	chmod +x .git/hooks/pre-commit
 
 # ===================================================================
 # Tests
@@ -120,45 +119,52 @@ coverage:  ## Run test coverage.
 # Linters
 # ===================================================================
 
-# Return a shell pipeline that outputs one file per line. Uses
-# $(FILES) if set, else "git ls-files" with given pattern(s).
-_ls = $(if $(FILES), printf '%s\n' $(FILES), git ls-files $(1)) | sed 's/.*/"&"/'
+# Usage: $(call _ls,'*.c' '*.h'). List the tracked files matching the
+# given glob(s), quoted for xargs. With STAGED=1 (set by the git hook)
+# list only the staged ones, minus deletions.
+_git_files = git $(if $(STAGED),diff --cached --name-only --diff-filter=d,ls-files)
+_ls = $(_git_files) -- $(1) | sed 's/.*/"&"/'
 
 black:  ## Python files linting (via black)
-	@$(call _ls,'*.py') | xargs $(PYTHON) -m black --check --safe
+	@$(call _ls,'*.py') | xargs -r $(PYTHON) -m black --check --safe
 
 ruff:  ## Run ruff linter.
-	@$(call _ls,'*.py') | xargs $(PYTHON) -m ruff check --output-format=concise
+	@$(call _ls,'*.py') | xargs -r $(PYTHON) -m ruff check --output-format=concise
 
 pylint:  ## Python pylint (not mandatory, just run it from time to time)
-	@$(call _ls,'*.py') | xargs $(PYTHON) -m pylint --rcfile=pyproject.toml --jobs=0 $(ARGS)
+	@$(call _ls,'*.py') | xargs -r $(PYTHON) -m pylint --rcfile=pyproject.toml --jobs=0 $(ARGS)
 
 lint-rst:  ## Run RsT linter.
-	@$(call _ls,'*.rst') | xargs $(PYTHON) scripts/internal/rst_unused_targets.py
-	@$(call _ls,'*.rst') | xargs sphinx-lint --enable all --disable line-too-long
+	@$(call _ls,'*.rst') | xargs -r $(PYTHON) scripts/internal/rst_unused_targets.py
+	@$(call _ls,'*.rst') | xargs -r sphinx-lint --enable all --disable line-too-long
 
 lint-toml:  ## Linter for pyproject.toml
-	@$(call _ls,'*.toml') | xargs toml-sort --check
+	@$(call _ls,'*.toml') | xargs -r toml-sort --check
+
+lint-manifest:  ## Check that MANIFEST.in is up to date.
+	@$(PYTHON) scripts/internal/generate_manifest.py | diff -q - MANIFEST.in > /dev/null || \
+		{ echo "MANIFEST.in is outdated. Run 'make generate-manifest'."; exit 1; }
 
 lint-all:  ## Run all linters in parallel
 	$(MAKE) -j \
 		black \
 		ruff \
 		lint-rst \
-		lint-toml
+		lint-toml \
+		lint-manifest
 
 # ===================================================================
 # Fixers
 # ===================================================================
 
 fix-black:  ## Reformat python code with black.
-	@$(call _ls,'*.py') | xargs $(PYTHON) -m black
+	@$(call _ls,'*.py') | xargs -r $(PYTHON) -m black
 
 fix-ruff:  ## Fix ruff errors.
-	@$(call _ls,'*.py') | xargs $(PYTHON) -m ruff check --fix --output-format=concise $(ARGS)
+	@$(call _ls,'*.py') | xargs -r $(PYTHON) -m ruff check --fix --output-format=concise $(ARGS)
 
 fix-toml:  ## Fix pyproject.toml
-	@$(call _ls,'*.toml') | xargs toml-sort
+	@$(call _ls,'*.toml') | xargs -r toml-sort
 
 fix-all:  ## Run all code fixers.
 	$(MAKE) fix-ruff
