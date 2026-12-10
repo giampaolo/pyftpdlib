@@ -64,10 +64,10 @@ test = [
     "setuptools",
 ]
 lint = [
-    "black",
-    "ruff",
-    "sphinx-lint",
-    "toml-sort",
+    "black==26.12.0",
+    "ruff==0.17.6",
+    "sphinx-lint==1.0.2",
+    "toml-sort==0.26.0",
 ]
 dev = [
     "build",
