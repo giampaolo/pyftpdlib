@@ -1,6 +1,7 @@
 # Makefile for Sphinx documentation
 
 PYTHON = python3
+export PATH := $(CURDIR)/../.venv/bin:$(PATH)
 SPHINXBUILD = $(PYTHON) -m sphinx
 BUILDDIR = _build
 ALLSPHINXOPTS = --fail-on-warning --nitpicky --jobs=auto -d $(BUILDDIR)/doctrees .

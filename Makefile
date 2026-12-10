@@ -1,20 +1,37 @@
 # Shortcuts for various tasks (UNIX only).
-# To use a specific Python version run:
-# 	$ make install PYTHON=python3.13
+# Everything runs from .venv, so run `make venv` first (requires uv).
+# To use a specific Python version:
+# 	$ make venv PYTHON=python3.13
 # To run a specific test:
 # 	$ make test ARGS="-v -s tests/test_functional.py::TestIPv6MixedEnvironment::test_port_v4"
 
 # Configurable
-PYTHON = python3
+VENV ?= $(CURDIR)/.venv
+PYTHON = $(if $(filter $(OS),Windows_NT),python,python3)
 ARGS =
-FILES =
 
+GROUP = dev
+FILES =
 PYTHON_ENV_VARS = PYTHONWARNINGS=always PYTHONUNBUFFERED=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
-INSTALL_PYDEPS = PYTHON=$(PYTHON) ./scripts/internal/install-pydeps.sh
+
+# put the venv first in PATH
+ifeq ($(OS),Windows_NT)
+export PATH := $(VENV)/Scripts;$(PATH)
+else
+export PATH := $(VENV)/bin:$(PATH)
+endif
+
+# Require .venv, else we'd silently use the system python3. (.DEFAULT is
+# what bash completion runs.)
+ifeq ($(shell test -d "$(VENV)" && echo 1),)
+ifneq ($(filter-out .DEFAULT venv clean help,$(MAKECMDGOALS)),)
+$(error $(VENV) is missing, run `make venv` first)
+endif
+endif
 
 # if make is invoked with no arg, default to `make help`
 .DEFAULT_GOAL := help
-.PHONY: test
+.PHONY: test venv
 
 # install git hook (skipped in worktrees, where .git is a file)
 _ := $(shell test -d .git && mkdir -p .git/hooks/ && ln -sf ../../scripts/internal/git_pre_commit.py .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit)
@@ -24,7 +41,7 @@ _ := $(shell test -d .git && mkdir -p .git/hooks/ && ln -sf ../../scripts/intern
 # ===================================================================
 
 clean:  ## Remove all build files.
-	@find . -name .git -prune -o \( \
+	@find . \( -name .git -o -name .venv \) -prune -o \( \
 		-type d -name __pycache__ \
 		-o -type f -name '*.bak' \
 		-o -type f -name '*.orig' \
@@ -49,28 +66,9 @@ clean:  ## Remove all build files.
 		htmlcov/ \
 		tmp/
 
-install:  ## Install this package.
-	$(INSTALL_PYDEPS) --editable .
-
-uninstall:  ## Uninstall this package.
-	cd ..; $(PYTHON) -m pip uninstall -y -v pyftpdlib || true
-	$(PYTHON) scripts/internal/purge_installation.py
-
-install-pip:  ## Install pip, or upgrade it if it's too old.
-	$(PYTHON) scripts/internal/install_pip.py
-
-install-pydeps-test:  ## Install python deps necessary to run unit tests.
-	$(INSTALL_PYDEPS) --group test
-
-install-pydeps-lint:  ## Install python deps necessary to run linters.
-	$(INSTALL_PYDEPS) --group lint
-
-install-pydeps-docs:  ## Install python deps necessary to build the doc.
-	$(INSTALL_PYDEPS) --group docs
-
-install-pydeps-dev:  ## Install python deps meant for local development.
-	${MAKE} install-git-hooks
-	$(INSTALL_PYDEPS) --group dev
+venv:  ## Create .venv if missing, install all deps (or GROUP=docs|lint|test).
+	test -d "$(VENV)" || uv venv --python $(PYTHON) --no-managed-python "$(VENV)"
+	$(PYTHON_ENV_VARS) uv pip install --python "$(VENV)" --upgrade --group $(GROUP) --editable .
 
 install-git-hooks:  ## Install GIT pre-commit hook.
 	ln -sf ../../scripts/internal/git_pre_commit.py .git/hooks/pre-commit
@@ -172,15 +170,12 @@ fix-all:  ## Run all code fixers.
 # ===================================================================
 
 ci-lint:  ## Run all linters on GitHub CI.
-	$(MAKE) install-pydeps-lint
 	$(MAKE) lint-all
 
 ci-test:  ## Run tests on GitHub CI.
-	$(MAKE) install-pydeps-test
 	$(MAKE) test
 
 ci-check-dist:  ## Run all sanity checks re. to the package distribution.
-	$(INSTALL_PYDEPS) build setuptools virtualenv twine check-manifest validate-pyproject[all]
 	$(MAKE) create-dist
 	$(MAKE) check-dist
 
@@ -234,7 +229,6 @@ pre-release:  ## Check if we're ready to produce a new release.
 	$(MAKE) clean
 	$(MAKE) create-dist
 	$(MAKE) check-dist
-	$(MAKE) install
 	@$(PYTHON) -c \
 		"import requests, sys; \
 		from packaging.version import parse; \

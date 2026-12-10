@@ -19,6 +19,7 @@ You might want to run tests to make sure pyftpdlib works:
 
 .. code-block:: sh
 
+    $ make venv
     $ make test
     $ make test-contrib
 

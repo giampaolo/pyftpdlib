@@ -16,7 +16,11 @@ import shlex
 import subprocess
 import sys
 
-PYTHON = sys.executable
+# Git runs this with the system python3, which has no linters.
+os.environ["PATH"] = os.pathsep.join(
+    [os.path.abspath(".venv/bin"), os.environ["PATH"]]
+)
+PYTHON = "python3"
 THIS_SCRIPT = os.path.realpath(__file__)
 
 

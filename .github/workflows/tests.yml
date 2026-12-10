@@ -32,7 +32,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Tests
-        run: make ci-test
+        shell: bash
+        run: |
+          pip install uv
+          make venv GROUP=test
+          make ci-test
 
   # Run linters
   linters:
@@ -41,8 +45,13 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-python@v7
+      with:
+        python-version: 3.x
     - name: 'Run linters'
-      run: make ci-lint
+      run: |
+        pip install uv
+        make venv GROUP=lint
+        make ci-lint
 
   # Check source distribution
   check-sdist:
@@ -54,4 +63,7 @@ jobs:
         with:
           python-version: 3.x
       - name: Check source distribution
-        run: make ci-check-dist
+        run: |
+          pip install uv
+          make venv
+          make ci-check-dist
