@@ -249,8 +249,8 @@ pre-release:  ## Check if we're ready to produce a new release.
 		assert 'IN DEVELOPMENT' not in history, 'IN DEVELOPMENT found in HISTORY.rst';"
 
 release:  ## Upload a new release.
-	$(PYTHON) -m twine upload dist/*.tar.gz
-	$(PYTHON) -m twine upload dist/*.whl
+	$(PYTHON) -m twine upload $(if $(PYPIRC),--config-file "$(PYPIRC)") dist/*.tar.gz
+	$(PYTHON) -m twine upload $(if $(PYPIRC),--config-file "$(PYPIRC)") dist/*.whl
 	$(MAKE) git-tag-release
 
 git-tag-release:  ## Git-tag a new release.
