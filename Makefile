@@ -31,7 +31,7 @@ endif
 
 # if make is invoked with no arg, default to `make help`
 .DEFAULT_GOAL := help
-.PHONY: test venv
+.PHONY: clean test venv
 
 # install git hook (skipped in worktrees, where .git is a file, and on
 # Windows, where ln makes a copy)
@@ -43,31 +43,32 @@ endif
 # Install
 # ===================================================================
 
-clean:  ## Remove all build files.
-	@find . \( -name .git -o -name .venv \) -prune -o \( \
-		-type d -name __pycache__ \
-		-o -type f -name '*.bak' \
-		-o -type f -name '*.orig' \
-		-o -type f -name '*.pyc' \
-		-o -type f -name '*.pyd' \
-		-o -type f -name '*.pyo' \
-		-o -type f -name '*.rej' \
-		-o -type f -name '*.so' \
-		-o -type f -name '*~' \
-		-o -name 'pyftpd-tmp-*' \
-	\) -prune -exec rm -rfv {} +
-	@rm -rfv \
-		*.core \
+clean:  ## Remove build and temp files.
+	@# generic
+	@rm -rfv -- \
 		*.egg-info \
 		.coverage \
-		.failed-tests.txt \
 		.pytest_cache \
 		.ruff_cache/ \
 		build/ \
 		dist/ \
 		docs/_build/ \
 		htmlcov/ \
-		tmp/
+		pytest-cache-files* \
+		wheelhouse
+	@find . -path './.*' -prune -o \( \
+		-type d -name __pycache__ \
+		-o -type f \( \
+			-name '*.bak' \
+			-o -name '*.orig' \
+			-o -name '*.pyd' \
+			-o -name '*.rej' \
+			-o -name '*.so' \
+			-o -name '*~' \
+		\) \
+	\) -prune -exec rm -rfv -- {} +
+	@# pyftpdlib specific
+	@find . -path './.*' -prune -o -name 'pyftpd-tmp-*' -prune -exec rm -rfv -- {} +
 
 venv:  ## Create .venv if missing, install all deps (or GROUP=docs|lint|test).
 	test -d "$(VENV)" || uv venv --python $(PYTHON) --no-managed-python "$(VENV)"
