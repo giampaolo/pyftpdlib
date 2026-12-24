@@ -877,6 +877,22 @@ class FTPHandler(AsyncChat):
             self._dtp_connector.close()
             self._dtp_connector = None
 
+    def _is_dtp_connecting(self):
+        """Return True if an ActiveDTP or PassiveDTP instance is still
+        waiting to establish a connection.
+        """
+        # These references are not reset after a timeout, a failure or
+        # a successful active connection, so check the instances state.
+        acceptor, connector = self._dtp_acceptor, self._dtp_connector
+        if acceptor is not None and not acceptor._closed:
+            return True
+        return connector is not None and not (
+            connector._closed or connector.connected
+        )
+
+    def _respond_no_dtp(self):
+        self.respond_w_warning("425 Use PORT or PASV first.")
+
     # --- public callbacks
     # Note: to run a time consuming task make sure to use a separate
     # process or thread (see FAQs).
@@ -1011,6 +1027,8 @@ class FTPHandler(AsyncChat):
         If data channel does not exist yet, it queues the data to send
         later; data will then be pushed into data channel when
         _on_dtp_connection() will be called.
+        If no data channel is being established either, respond with
+        425 and close the file.
 
          - (str/classobj) data: the data to send which may be a string
             or a producer object).
@@ -1034,11 +1052,15 @@ class FTPHandler(AsyncChat):
             except Exception:
                 # dealing with this exception is up to DTP (see bug #84)
                 self.data_channel.handle_error()
-        else:
+        elif self._is_dtp_connecting():
             self.respond(
                 "150 File status okay. About to open data connection."
             )
             self._out_dtp_queue = (data, isproducer, file, cmd)
+        else:
+            if file is not None:
+                file.close()
+            self._respond_no_dtp()
 
     def flush_account(self):
         """Flush account information by clearing attributes that need
@@ -1575,6 +1597,12 @@ class FTPHandler(AsyncChat):
         self._restart_position = 0
         if rest_pos:
             mode = "r+"
+        # Opening in "w" or "a" mode truncates or creates the file, so
+        # this must be checked first. "r+" (REST) does neither, hence
+        # in that case errors about the file are reported first.
+        elif self.data_channel is None and not self._is_dtp_connecting():
+            self._respond_no_dtp()
+            return
         try:
             fd = self.run_as_current_user(self.fs.open, file, mode + "b")
         except (OSError, FilesystemError) as err:
@@ -1610,10 +1638,14 @@ class FTPHandler(AsyncChat):
                 self.respond("125 " + resp)
                 self.data_channel.file_obj = fd
                 self.data_channel.enable_receiving(self._current_type, cmd)
-            else:
+            elif self._is_dtp_connecting():
                 resp = "File status okay. About to open data connection."
                 self.respond("150 " + resp)
                 self._in_dtp_queue = (fd, cmd)
+            else:
+                fd.close()
+                self._respond_no_dtp()
+                return
             return file
         except Exception:
             fd.close()
@@ -1644,6 +1676,15 @@ class FTPHandler(AsyncChat):
         else:
             basedir = self.fs.ftp2fs(self.fs.cwd)
             prefix = "ftpd."
+
+        # check before mkstemp() creates the file
+        if self.data_channel is None and not self._is_dtp_connecting():
+            if self.authorizer.has_perm(self.username, "w", basedir):
+                self._respond_no_dtp()
+            else:
+                self.respond("550 Not enough privileges.")
+            return
+
         try:
             fd = self.run_as_current_user(
                 self.fs.mkstemp, prefix=prefix, dir=basedir

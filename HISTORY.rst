@@ -18,6 +18,9 @@ Version: 2.2.1 - (IN DEVELOPMENT)
   Multiprocess servers accepted ``max_cons + 1`` clients.
 * #695: [MultiprocessFTPServer] idle clients were never disconnected
   (``FTPHandler.timeout``).
+* #699: data transfer commands (LIST, NLST, MLSD, RETR, STOR, APPE, STOU)
+  sent without a prior PORT or PASV made the client hang, and STOR truncated
+  the existing file. They now fail with "425 Use PORT or PASV first.".
 * [MultiprocessFTPServer] did not work on macOS, where the default
   multiprocessing start method is "spawn" since Python 3.8: every new
   connection failed with "cannot pickle 'select.kqueue' object". Also,
