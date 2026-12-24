@@ -840,6 +840,8 @@ class TestFtpStoreData(PyftpdlibTestCase):
         self.dummy_sendfile.seek(0)
 
         self.client.voidcmd("TYPE I")
+        # STOU requires a previous PASV or PORT
+        self.client.makepasv()
         # filename comes in as "1xx FILE: <filename>"
         filename = self.client.sendcmd("stou").split("FILE: ")[1]
         try:
@@ -1439,6 +1441,141 @@ class TestFtpAbort(PyftpdlibTestCase):
         self.client.sock.sendall(bytes(chr(255), "latin-1"), socket.MSG_OOB)
         self.client.sock.sendall(b"abor\r\n")
         assert self.client.getresp()[:3] == "225"
+
+
+class TestFtpNoDataConnection(PyftpdlibTestCase):
+    """Test data transfer commands sent without a data connection."""
+
+    server_class = FtpdThreadWrapper
+    client_class = ftplib.FTP
+
+    def setUp(self):
+        super().setUp()
+        self.server = self.server_class()
+        self.server.start()
+        self.client = self.client_class(timeout=GLOBAL_TIMEOUT)
+        self.client.connect(self.server.host, self.server.port)
+        self.client.login(USER, PASSWD)
+        self.client.voidcmd("TYPE I")
+        self.testfn = self.get_testfn()
+        with open(self.testfn, "wb") as f:
+            f.write(b"hello")
+
+    def tearDown(self):
+        close_client(self.client)
+        self.server.stop()
+        super().tearDown()
+
+    def assert_425(self, cmd):
+        with pytest.raises(ftplib.error_temp, match="425 Use PORT or PASV"):
+            self.client.sendcmd(cmd)
+        # no other reply is pending on the control connection
+        assert self.client.sendcmd("noop").startswith("200")
+
+    def assert_file_intact(self):
+        with open(self.testfn, "rb") as f:
+            assert f.read() == b"hello"
+
+    def assert_transfer_works(self):
+        data = []
+        self.client.retrbinary("retr " + self.testfn, data.append)
+        assert b"".join(data) == b"hello"
+
+    def test_listing_cmds(self):
+        for cmd in ("list", "nlst", "mlsd"):
+            self.assert_425(cmd)
+        self.assert_transfer_works()
+
+    def test_retr(self):
+        self.assert_425("retr " + self.testfn)
+        self.assert_transfer_works()
+
+    def test_stor(self):
+        self.assert_425("stor " + self.testfn)
+        self.assert_file_intact()
+        self.assert_transfer_works()
+
+    def test_appe(self):
+        newfile = self.get_testfn()
+        self.assert_425("appe " + newfile)
+        assert not os.path.exists(newfile)
+        self.assert_425("appe " + self.testfn)
+        self.assert_file_intact()
+        self.assert_transfer_works()
+
+    def test_stou(self):
+        dirname = self.get_testfn()
+        self.client.mkd(dirname)
+        self.client.cwd(dirname)
+        self.assert_425("stou")
+        assert os.listdir(dirname) == []
+        self.client.cwd("..")
+        self.assert_transfer_works()
+
+    def test_rest(self):
+        # REST makes STOR and RETR open the file before replying.
+        files = []
+        fs_open = AbstractedFS.open
+
+        def spy(fs, *args):
+            files.append(fs_open(fs, *args))
+            return files[-1]
+
+        with patch.object(AbstractedFS, "open", spy):
+            for cmd in ("stor ", "retr "):
+                self.client.sendcmd("rest 2")
+                self.assert_425(cmd + self.testfn)
+        assert len(files) == 2
+        assert all(f.closed for f in files)
+        self.assert_file_intact()
+        # the REST position is not carried over to the next command
+        self.assert_transfer_works()
+
+    def test_after_active_transfer(self):
+        self.client.set_pasv(False)
+        self.assert_transfer_works()
+        self.assert_425("stor " + self.testfn)
+        self.assert_file_intact()
+
+    def test_after_pasv_timeout(self):
+        with patch.object(self.server.handler.passive_dtp, "timeout", 0.1):
+            self.client.makepasv()
+            with pytest.raises(ftplib.error_temp, match="421 Passive"):
+                self.client.getresp()
+        self.assert_425("stor " + self.testfn)
+        self.assert_file_intact()
+
+    def test_pasv_not_yet_connected(self):
+        addr = self.client.makepasv()
+        assert self.client.sendcmd("stor " + self.testfn).startswith("150")
+        with socket.create_connection(addr, timeout=GLOBAL_TIMEOUT) as sock:
+            sock.sendall(b"world")
+        self.client.voidresp()
+        with open(self.testfn, "rb") as f:
+            assert f.read() == b"world"
+
+    def test_port_not_yet_connected(self):
+        with socket.socket() as server:
+            server.bind((self.client.sock.getsockname()[0], 0))
+            server.listen(1)
+            server.settimeout(GLOBAL_TIMEOUT)
+            ip, port = server.getsockname()
+            # Send both commands at once, so that STOR is processed
+            # while the server is still connecting.
+            hbytes = ip.replace(".", ",")
+            cmd = f"port {hbytes},{port // 256},{port % 256}\r\n"
+            cmd += f"stor {self.testfn}\r\n"
+            self.client.sock.sendall(cmd.encode())
+            # PORT is acknowledged once connected. If that happens
+            # immediately STOR gets 125 instead of 150.
+            codes = {self.client.getresp()[:3] for _ in range(2)}
+            assert codes in ({"150", "200"}, {"200", "125"})
+            conn, _ = server.accept()
+            with conn:
+                conn.sendall(b"world")
+            self.client.voidresp()
+        with open(self.testfn, "rb") as f:
+            assert f.read() == b"world"
 
 
 class TestThrottleBandwidth(PyftpdlibTestCase):
@@ -2705,6 +2842,7 @@ class ThreadedFTPTests(PyftpdlibTestCase):
         self.server.handler.abstracted_fs = TestFS
         self.server.start()
         self.connect_client()
+        self.client.makepasv()
         with pytest.raises(ftplib.error_temp, match="No usable unique file"):
             self.client.sendcmd("stou")
 
