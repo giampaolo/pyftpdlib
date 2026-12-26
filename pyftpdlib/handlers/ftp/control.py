@@ -1395,7 +1395,7 @@ class FTPHandler(AsyncChat):
         # If file transfer is in progress, the connection must remain
         # open for result response and the server will then close it.
         # We also stop responding to any further command.
-        if self.data_channel:
+        if self.data_channel and self.data_channel._initialized:
             self._quit_pending = True
             self.del_channel()
         else:

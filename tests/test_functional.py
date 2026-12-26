@@ -298,6 +298,16 @@ class TestFtpDummyCmds(PyftpdlibTestCase):
     def test_quit(self):
         self.client.sendcmd("quit")
 
+    def test_quit_with_idle_data_connection(self):
+        addr = self.client.makepasv()
+        with socket.create_connection(addr, GLOBAL_TIMEOUT):
+            stop_at = time.monotonic() + GLOBAL_TIMEOUT
+            while "Data connection open" not in self.client.sendcmd("stat"):
+                assert time.monotonic() < stop_at
+                time.sleep(0.001)
+            assert self.client.sendcmd("quit").startswith("221")
+            assert not self.client.file.readline()
+
     def test_help(self):
         self.client.sendcmd("help")
         cmd = random.choice(list(FTPHandler.proto_cmds.keys()))
