@@ -12,6 +12,7 @@ import pytest
 
 import pyftpdlib
 from pyftpdlib.__main__ import main
+from pyftpdlib.__main__ import parse_args
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import TLS_FTPHandler
 from pyftpdlib.servers import FTPServer
@@ -151,6 +152,42 @@ class TestCommandLineParser(PyftpdlibTestCase):
     def test_concurrency(self):
         ftpd = main(["--concurrency", "multi-thread", "-p", "0"])
         assert isinstance(ftpd, DummyThreadedFTPServer)
+
+    @pytest.mark.skipif(os.name != "posix", reason="pre-fork is POSIX only")
+    def test_concurrency_single_cpu(self):
+        cpu_patch = patch("pyftpdlib.__main__.cpu_count", return_value=1)
+        with cpu_patch, warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            assert parse_args([]).concurrency == (DummyFTPServer, 1)
+            assert parse_args(["--concurrency", "async"]).concurrency == (
+                DummyFTPServer,
+                1,
+            )
+            assert parse_args(
+                ["--concurrency", "multi-thread"]
+            ).concurrency == (
+                DummyThreadedFTPServer,
+                1,
+            )
+            with pytest.raises(SystemExit):
+                parse_args(["--concurrency", "invalid"])
+            with pytest.warns(UserWarning, match="ignoring 'pre-fork'"):
+                assert parse_args(
+                    ["--concurrency", "pre-fork"]
+                ).concurrency == (
+                    DummyFTPServer,
+                    1,
+                )
+
+    @pytest.mark.skipif(os.name != "posix", reason="pre-fork is POSIX only")
+    def test_concurrency_multiple_cpus(self):
+        cpu_patch = patch("pyftpdlib.__main__.cpu_count", return_value=4)
+        with cpu_patch, warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            assert parse_args(["--concurrency", "pre-fork"]).concurrency == (
+                DummyFTPServer,
+                4,
+            )
 
     def test_timeout(self):
         ftpd = main(["--timeout", "10", "-p", "0"])
